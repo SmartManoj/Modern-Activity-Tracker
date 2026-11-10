@@ -3,7 +3,6 @@
 import ctypes
 from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
 from comtypes import CLSCTX_ALL
-from ctypes import POINTER, cast
 
 # WinAPI constants (documented & stable)
 HWND_BROADCAST   = 0xFFFF
@@ -20,7 +19,9 @@ def monitor_off() -> None:
 def set_mute(state: bool):  # True = mute, False = unmute
     devices = AudioUtilities.GetSpeakers()
     interface = devices.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
-    volume = cast(interface, POINTER(IAudioEndpointVolume))
+    # QueryInterface, not cast(): cast() makes a second owner of the one COM reference,
+    # so the GC later calls Release() on a freed object (access violation in _ctypes)
+    volume = interface.QueryInterface(IAudioEndpointVolume)
     volume.SetMute(state, None)
 
 
