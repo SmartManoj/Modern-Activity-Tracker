@@ -10,3 +10,4 @@ kurigram>=2.2.26
 TelethonFakeTLS
 PySocks
 python-dotenv
+tinytuya>=1.22.0

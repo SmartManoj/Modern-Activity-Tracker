@@ -5,9 +5,10 @@ import traceback
 from pymsgbox import alert, prompt
 from datetime import *
 from tkinter import *
+from tkinter import ttk
 import os
 import json
-from hc import toggle_fan
+from hc import toggle_fan, toggle_light, set_fan, set_light, set_fan_speed, state as device_state
 from notify import notify_after_eat
 from sys_utils import set_mute, monitor_off
 from dotenv import load_dotenv
@@ -93,7 +94,6 @@ activities = [
     'Play',
     'Meeting',
     'Custom',
-    'Fan',
     'Screen',
 ]
 
@@ -168,9 +168,6 @@ def set_activity(index):
         current_activity = activities[index].lower()
         with open('current_activity.txt', 'w') as file:
             file.write(current_activity)
-        if current_activity == 'fan':
-            toggle_fan()
-            return
         if current_activity == 'screen' and 1:
             monitor_off()
             return
@@ -181,15 +178,21 @@ def set_activity(index):
             current_activity = enter_custom_activity()
         timestamp = datetime.now()
         work_activities = ['work', 'meeting']
-        # toggle only when entering or leaving the work group, not when switching within it (e.g. work -> meeting)
-        if (current_activity in work_activities) != (last_activity in work_activities):
+        # eating turns the fan off; otherwise toggle only when entering or leaving the work group, not when switching within it (e.g. work -> meeting)
+        if current_activity == 'eat' or (current_activity in work_activities) != (last_activity in work_activities):
             try:
-                toggle_fan()
-                pass
+                if current_activity == 'eat':
+                    set_fan(False)
+                else:
+                    toggle_fan()
             except Exception as e:
                 with open('logs.txt', 'a') as file:
                     e=traceback.format_exc()
                     print(e, file=file)
+            show_device_state('fan')
+        # from 6 PM to 6 AM, an activity outside the work group turns the tubelight off
+        if (timestamp.hour >= 18 or timestamp.hour < 6) and current_activity not in work_activities:
+            turn_light_off()
 
         dnd_activities = ['eat','sleep', 'do yoga', ]
         if current_activity in dnd_activities:
@@ -278,6 +281,50 @@ def set_activity(index):
             print(e, file=file)
 
 
+# fan and light switches: red when off, green when on
+device_toggles = {'fan': toggle_fan, 'light': toggle_light}
+device_buttons = {}
+
+def show_device_state(device):
+    device_buttons[device].config(bg='green' if device_state[device] else 'red')
+
+def toggle_device(device):
+    try:
+        device_toggles[device]()
+    except Exception as e:
+        alert(f'MAT: {str(e)}')
+        with open('logs.txt', 'a') as file:
+            e=traceback.format_exc()
+            print(e, file=file)
+    show_device_state(device)
+
+def choose_fan_speed(speed):
+    try:
+        set_fan_speed(speed)
+    except Exception as e:
+        alert(f'MAT: {str(e)}')
+        with open('logs.txt', 'a') as file:
+            e=traceback.format_exc()
+            print(e, file=file)
+    show_device_state('fan')
+
+def turn_light_off():
+    # in a thread, so that a light without power (5 s timeout) does not freeze the window; Tk calls stay in the main thread
+    def run():
+        try:
+            set_light(False)
+        except Exception as e:
+            with open('logs.txt', 'a') as file:
+                file.write(f'{datetime.now()}: Light off failed: {e}\n')
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    def show_when_done():
+        if worker.is_alive():
+            root.after(200, show_when_done)
+        else:
+            show_device_state('light')
+    root.after(200, show_when_done)
+
 def activity_chooser():
     for k,i in enumerate(activities):
         # add button
@@ -293,6 +340,19 @@ def activity_chooser():
     # last 3 button in the third row
     for i in range(first_n, len(activities)):
         buttons[i].grid(row=first_n + (i-1)//2, column=(i-1) % 2)
+    # line break, then fan (with its speed dropdown) and light in a new row below the activities
+    row = frame.grid_size()[1]
+    Label(frame, text='\n').grid(row=row, column=0)
+    for column, device in enumerate(device_toggles):
+        cell = Frame(frame)
+        cell.grid(row=row + 1, column=column, sticky='nsew')
+        device_buttons[device] = Button(cell, text=device.upper(), command=lambda d=device: toggle_device(d), fg='white')
+        device_buttons[device].pack(side=LEFT, fill=BOTH, expand=True)
+        show_device_state(device)
+    speed = ttk.Combobox(device_buttons['fan'].master, values=list(range(1, 7)), width=2, state='readonly')
+    speed.set(device_state['speed'])
+    speed.bind('<<ComboboxSelected>>', lambda event: choose_fan_speed(int(event.widget.get())))
+    speed.pack(side=LEFT, fill=Y)
 
 
 
@@ -344,7 +404,7 @@ def reload_app():
 if username == 'SmartManoj':
     reload_button = Button(root, text='Reload', command=reload_app)
     reload_button.pack()
-    root.geometry('300x500')
+    root.geometry('300x530')
 
 publish_activity()
 
