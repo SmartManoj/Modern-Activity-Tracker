@@ -6,6 +6,7 @@ from pymsgbox import alert, prompt
 from datetime import *
 from tkinter import *
 import os
+import json
 from hc import toggle_fan
 from notify import notify_after_eat
 from sys_utils import set_mute, monitor_off
@@ -142,6 +143,23 @@ def update_telegram_profile(new_bio, custom_emoji_id):
             e=traceback.format_exc()
             print(e, file=file)
 
+def publish_activity():
+    # share the last activity before today and today's activities with the public activity page
+    path = os.getenv('ACTIVITY_JSON')
+    if not path:
+        return
+    try:
+        with open('modern_activity_tracker.txt') as file:
+            lines = [line.strip() for line in file if line.strip()]
+        today = datetime.now().strftime('%d-%b-%Y')
+        first = next((k for k, line in enumerate(lines) if line.startswith(today)), len(lines))
+        with open(path, 'w') as file:
+            json.dump({'log': lines[max(first - 1, 0):]}, file)
+    except Exception as e:
+        with open('logs.txt', 'a') as file:
+            e=traceback.format_exc()
+            print(e, file=file)
+
 def set_activity(index):
     try:
         global last_activity_ts
@@ -228,6 +246,7 @@ def set_activity(index):
         if not testing:
             with open('modern_activity_tracker.txt', 'a') as file:
                 print(date, current_activity, file=file, sep=', ')
+            publish_activity()
         print(current_activity)
         last_index = index
         # set label text
@@ -326,6 +345,8 @@ if username == 'SmartManoj':
     reload_button = Button(root, text='Reload', command=reload_app)
     reload_button.pack()
     root.geometry('300x500')
+
+publish_activity()
 
 try:
     root.mainloop()
