@@ -1,4 +1,5 @@
 import threading
+from contextlib import contextmanager
 from pyrogram import Client, raw
 import traceback
 from pymsgbox import alert, prompt
@@ -34,11 +35,25 @@ def _load_proxy():
 
 app = Client(account, api_id=os.getenv('API_ID'), api_hash=os.getenv('API_HASH'),
              proxy=_load_proxy(), no_updates=True)
-app.start()
+
+@contextmanager
+def telegram():
+    """Connect to Telegram only for the calls inside the block.
+
+    Do not keep the client connected between clicks. Its event loop runs only
+    during a call, so on the next call Kurigram finds its 10 s read timeout
+    expired, restarts the session, and the call waits out a 15 s request timeout.
+    """
+    app.connect()
+    try:
+        yield
+    finally:
+        app.disconnect()
 
 # save bio to file for later use
 def fetch_bio():
-    chat = app.get_chat('@' + username)
+    with telegram():
+        chat = app.get_chat('@' + username)
     current_bio = (chat.bio or '').split('|')[-1].strip()
     with open('bio.txt', 'w') as file:
         file.write(current_bio)
@@ -49,7 +64,8 @@ if os.path.exists('username.txt'):
     with open('username.txt', 'r') as file:
         username = file.read()
 else:
-    username = app.get_me().username
+    with telegram():
+        username = app.get_me().username
     with open('username.txt', 'w') as file:
         file.write(username)
 
@@ -115,10 +131,11 @@ def update_telegram_profile(new_bio, custom_emoji_id):
     try:
         with open('logs.txt', 'a') as file:
             file.write(f'{datetime.now()}: About to update profile with bio: {new_bio}\n')
-        app.update_profile(bio=new_bio)
-        if custom_emoji_id:
-            app.invoke(raw.functions.account.UpdateEmojiStatus(
-                emoji_status=raw.types.EmojiStatus(document_id=custom_emoji_id)))
+        with telegram():
+            app.update_profile(bio=new_bio)
+            if custom_emoji_id:
+                app.invoke(raw.functions.account.UpdateEmojiStatus(
+                    emoji_status=raw.types.EmojiStatus(document_id=custom_emoji_id)))
     except Exception as e:
         alert('MAT'+str(e))
         with open('logs.txt', 'a') as file:
