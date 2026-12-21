@@ -320,9 +320,13 @@ def restore_last_activity():
 # fan and light switches: brown when off and green when on, as the activity buttons
 device_toggles = {'fan': toggle_fan, 'light': toggle_light}
 device_buttons = {}
+fan_speed_box = None   # the fan's speed dropdown: 0 is off
 
 def show_device_state(device):
     device_buttons[device].config(bg='green' if device_state[device] else 'brown')
+    if device == 'fan' and fan_speed_box is not None:
+        # the dropdown shows the speed while the fan is on, and 0 while it is off
+        fan_speed_box.set(device_state['speed'] if device_state['fan'] else 0)
 
 def toggle_device(device):
     try:
@@ -335,8 +339,12 @@ def toggle_device(device):
     show_device_state(device)
 
 def choose_fan_speed(speed):
+    # 0 turns the fan off; a speed from 1 to 6 also turns it on
     try:
-        set_fan_speed(speed)
+        if speed:
+            set_fan_speed(speed)
+        else:
+            set_fan(False)
     except Exception as e:
         alert(f'MAT: {str(e)}')
         with open('logs.txt', 'a') as file:
@@ -372,6 +380,7 @@ def light_by_clock(was_dark=None):
     root.after(60000, light_by_clock, dark)
 
 def activity_chooser():
+    global fan_speed_box
     for k,i in enumerate(activities):
         # add button
         button = Button(frame, text=i.upper(), command=lambda k=k: set_activity(k), width=20, bg='brown', fg='white')
@@ -395,13 +404,13 @@ def activity_chooser():
         device_buttons[device] = Button(cell, text=device.upper(), command=lambda d=device: toggle_device(d), fg='white')
         device_buttons[device].pack(side=LEFT, fill=BOTH, expand=True)
         show_device_state(device)
-    speed = ttk.Combobox(device_buttons['fan'].master, values=list(range(1, 7)), width=2, state='readonly')
-    speed.set(device_state['speed'])
+    speed = fan_speed_box = ttk.Combobox(device_buttons['fan'].master, values=list(range(7)), width=2, state='readonly')
+    show_device_state('fan')
     speed.bind('<<ComboboxSelected>>', lambda event: choose_fan_speed(int(event.widget.get())))
-    # a number key from 1 to 6 picks that speed, as a click in the list does: on the dropdown and on its open list
+    # a number key from 0 (off) to 6 picks that speed, as a click in the list does: on the dropdown and on its open list
     # (Tk makes that list itself, so the binding goes on its class, ComboboxListbox)
     def pick_speed_by_key(event):
-        if event.char in tuple('123456'):
+        if event.char in tuple('0123456'):
             speed.tk.call('ttk::combobox::Unpost', speed)   # closes the list if it is open
             speed.focus_set()
             speed.set(event.char)
