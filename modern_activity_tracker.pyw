@@ -398,6 +398,17 @@ def activity_chooser():
     speed = ttk.Combobox(device_buttons['fan'].master, values=list(range(1, 7)), width=2, state='readonly')
     speed.set(device_state['speed'])
     speed.bind('<<ComboboxSelected>>', lambda event: choose_fan_speed(int(event.widget.get())))
+    # a number key from 1 to 6 picks that speed, as a click in the list does: on the dropdown and on its open list
+    # (Tk makes that list itself, so the binding goes on its class, ComboboxListbox)
+    def pick_speed_by_key(event):
+        if event.char in tuple('123456'):
+            speed.tk.call('ttk::combobox::Unpost', speed)   # closes the list if it is open
+            speed.focus_set()
+            speed.set(event.char)
+            speed.event_generate('<<ComboboxSelected>>')
+            return 'break'
+    speed.bind('<KeyPress>', pick_speed_by_key)
+    speed.bind_class('ComboboxListbox', '<KeyPress>', pick_speed_by_key)
     speed.pack(side=LEFT, fill=Y)
 
 
