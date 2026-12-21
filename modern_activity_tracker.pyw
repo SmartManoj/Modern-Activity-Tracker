@@ -92,10 +92,17 @@ activities = [
     'Walk',
     'Work',
     'Play',
-    'Meeting',
+    'Indoor meeting',
+    'Outdoor meeting',
     'Custom',
     'Screen',
 ]
+# activities in my room: the fan is on, and the tubelight too when it is dark
+IN_ROOM = ['work', 'indoor meeting']
+
+def is_dark(now):
+    # the tubelight's hours: 6 PM to 7 AM
+    return now.hour >= 18 or now.hour < 7
 
 last_index = None
 testing = 0
@@ -107,15 +114,16 @@ def humanize_time(seconds):
     return humanize.precisedelta(seconds, minimum_unit='minutes')
 
 def activity_text(activity):
-    # 'work' -> 'working', 'do yoga' -> 'doing yoga', 'meeting' -> 'in a meeting', 'rest due to fever' -> 'resting due to fever'
+    # 'work' -> 'working', 'do yoga' -> 'doing yoga', 'indoor meeting' -> 'in an indoor meeting', 'rest due to fever' -> 'resting due to fever'
+    # meetings first: 'indoor' and 'outdoor' contain 'do'
+    if activity.endswith('meeting'):
+        return f"in {'an' if activity[0] in 'aeiou' else 'a'} {activity}"
     if 'do' in activity:
         return activity.replace('do','doing')
     # split due and add ing
     if 'due' in activity:
         _ = activity.split(' due')
         return _[0] + 'ing due' + _[1]
-    if activity == 'meeting':
-        return 'in a meeting'
     return activity+'ing' if activity[-1] != 'e' else activity[:-1]+'ing'
 
 def enter_custom_activity():
@@ -189,17 +197,17 @@ def set_activity(index):
         if current_activity == 'custom':
             current_activity = enter_custom_activity()
         timestamp = datetime.now()
-        # Work and Meeting turn the fan on, and every other activity turns it off; from 6 PM to 6 AM, the tubelight does the same
-        working = current_activity in ['work', 'meeting']
+        # Work and Indoor meeting turn the fan on, and every other activity turns it off; when it is dark, the tubelight does the same
+        in_room = current_activity in IN_ROOM
         try:
-            set_fan(working)
+            set_fan(in_room)
         except Exception as e:
             with open('logs.txt', 'a') as file:
                 e=traceback.format_exc()
                 print(e, file=file)
         show_device_state('fan')
-        if timestamp.hour >= 18 or timestamp.hour < 6:
-            switch_light(working)
+        if is_dark(timestamp):
+            switch_light(in_room)
 
         dnd_activities = ['eat','sleep', 'do yoga', ]
         if current_activity in dnd_activities:
@@ -240,7 +248,8 @@ def set_activity(index):
             'eat': 5224200886581992369, # 😋
             'walk': 5420631872994553493, # 🚶
             'work': 5319161050128459957, # 👨‍💻
-            'meeting': 5453957997418004470, # 👥
+            'indoor meeting': 5453957997418004470, # 👥
+            'outdoor meeting': 5453957997418004470, # 👥
             'play': 5251537923924306335, # 👀
         }
         custom_emoji_id = custom_emojis.get(current_activity)
@@ -352,6 +361,16 @@ def switch_light(on):
             show_device_state('light')
     root.after(200, show_when_done)
 
+def light_by_clock(was_dark=None):
+    # checked every minute: at 6 PM the tubelight turns on during Work or Indoor meeting, and at 7 AM it turns off
+    dark = is_dark(datetime.now())
+    if was_dark is not None and dark != was_dark:
+        if not dark:
+            switch_light(False)
+        elif last_activity in IN_ROOM:
+            switch_light(True)
+    root.after(60000, light_by_clock, dark)
+
 def activity_chooser():
     for k,i in enumerate(activities):
         # add button
@@ -404,6 +423,7 @@ activity_label.pack()
 last_activity_label = Label(root, text='-', font=('Helvetica', 10))
 last_activity_label.pack()
 restore_last_activity()
+light_by_clock()
 add_break()
 made_with_love_text ='Made with ❤️ by ம🥰'
 try:
