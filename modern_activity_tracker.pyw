@@ -248,8 +248,8 @@ def set_activity(index):
             'eat': 5224200886581992369, # 😋
             'walk': 5420631872994553493, # 🚶
             'work': 5319161050128459957, # 👨‍💻
-            'meeting': 5453957997418004470, # 👥
-            'outdoor meeting': 5453957997418004470, # 👥
+            'meeting': 5253507424127557691, # 📞 (Retro Emoji)
+            'outdoor meeting': 5395732581780040886, # 🤝 (Kawaii Emoji)
             'play': 5251537923924306335, # 👀
         }
         custom_emoji_id = custom_emojis.get(current_activity)
