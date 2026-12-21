@@ -177,7 +177,7 @@ def set_activity(index):
         if current_activity == 'custom':
             current_activity = enter_custom_activity()
         timestamp = datetime.now()
-        # Work and Meeting turn the fan on, and every other activity turns it off; from 6 PM to 6 AM, the tubelight does the same
+        # Work and Meeting turn the fan and the tubelight on; every other activity turns the fan off, and from 6 PM to 6 AM the tubelight too
         working = current_activity in ['work', 'meeting']
         try:
             set_fan(working)
@@ -186,7 +186,7 @@ def set_activity(index):
                 e=traceback.format_exc()
                 print(e, file=file)
         show_device_state('fan')
-        if timestamp.hour >= 18 or timestamp.hour < 6:
+        if working or timestamp.hour >= 18 or timestamp.hour < 6:
             switch_light(working)
 
         dnd_activities = ['eat','sleep', 'do yoga', ]
