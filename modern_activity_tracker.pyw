@@ -92,13 +92,13 @@ activities = [
     'Walk',
     'Work',
     'Play',
-    'Indoor meeting',
+    'Meeting',
     'Outdoor meeting',
     'Custom',
     'Screen',
 ]
 # activities in my room: the fan is on, and the tubelight too when it is dark
-IN_ROOM = ['work', 'indoor meeting']
+IN_ROOM = ['work', 'meeting']
 
 def is_dark(now):
     # the tubelight's hours: 6 PM to 7 AM
@@ -114,8 +114,8 @@ def humanize_time(seconds):
     return humanize.precisedelta(seconds, minimum_unit='minutes')
 
 def activity_text(activity):
-    # 'work' -> 'working', 'do yoga' -> 'doing yoga', 'indoor meeting' -> 'in an indoor meeting', 'rest due to fever' -> 'resting due to fever'
-    # meetings first: 'indoor' and 'outdoor' contain 'do'
+    # 'work' -> 'working', 'do yoga' -> 'doing yoga', 'meeting' -> 'in a meeting', 'outdoor meeting' -> 'in an outdoor meeting', 'rest due to fever' -> 'resting due to fever'
+    # meetings first: 'outdoor' contains 'do'
     if activity.endswith('meeting'):
         return f"in {'an' if activity[0] in 'aeiou' else 'a'} {activity}"
     if 'do' in activity:
@@ -197,7 +197,7 @@ def set_activity(index):
         if current_activity == 'custom':
             current_activity = enter_custom_activity()
         timestamp = datetime.now()
-        # Work and Indoor meeting turn the fan on, and every other activity turns it off; when it is dark, the tubelight does the same
+        # Work and Meeting turn the fan on, and every other activity turns it off; when it is dark, the tubelight does the same
         in_room = current_activity in IN_ROOM
         try:
             set_fan(in_room)
@@ -248,7 +248,7 @@ def set_activity(index):
             'eat': 5224200886581992369, # 😋
             'walk': 5420631872994553493, # 🚶
             'work': 5319161050128459957, # 👨‍💻
-            'indoor meeting': 5453957997418004470, # 👥
+            'meeting': 5453957997418004470, # 👥
             'outdoor meeting': 5453957997418004470, # 👥
             'play': 5251537923924306335, # 👀
         }
@@ -362,7 +362,7 @@ def switch_light(on):
     root.after(200, show_when_done)
 
 def light_by_clock(was_dark=None):
-    # checked every minute: at 6 PM the tubelight turns on during Work or Indoor meeting, and at 7 AM it turns off
+    # checked every minute: at 6 PM the tubelight turns on during Work or Meeting, and at 7 AM it turns off
     dark = is_dark(datetime.now())
     if was_dark is not None and dark != was_dark:
         if not dark:
