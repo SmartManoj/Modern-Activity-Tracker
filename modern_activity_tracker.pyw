@@ -106,6 +106,18 @@ import humanize
 def humanize_time(seconds):
     return humanize.precisedelta(seconds, minimum_unit='minutes')
 
+def activity_text(activity):
+    # 'work' -> 'working', 'do yoga' -> 'doing yoga', 'meeting' -> 'in a meeting', 'rest due to fever' -> 'resting due to fever'
+    if 'do' in activity:
+        return activity.replace('do','doing')
+    # split due and add ing
+    if 'due' in activity:
+        _ = activity.split(' due')
+        return _[0] + 'ing due' + _[1]
+    if activity == 'meeting':
+        return 'in a meeting'
+    return activity+'ing' if activity[-1] != 'e' else activity[:-1]+'ing'
+
 def enter_custom_activity():
     # options
     options = ['rest due to fever']
@@ -249,18 +261,7 @@ def set_activity(index):
         last_index = index
         # set label text
         
-        if 'do' in current_activity:
-            current_activity_now = current_activity.replace('do','doing')
-        else:
-            # split due and add ing
-            if 'due' in current_activity:
-                _ = current_activity.split(' due')
-                current_activity_now = _[0] + 'ing due' + _[1]
-            elif current_activity == 'meeting':
-                current_activity_now = 'in a meeting'
-            else:
-                current_activity_now = current_activity+'ing' if current_activity[-1] != 'e' else current_activity[:-1]+'ing'
-        activity_label.config(text=f'You are now {current_activity_now} from {ts}')
+        activity_label.config(text=f'You are now {activity_text(current_activity)} from {ts}')
         # set last activity timestamp
         
         if last_activity_ts is not None:
@@ -274,6 +275,37 @@ def set_activity(index):
         with open('logs.txt', 'a') as file:
             e=traceback.format_exc()
             print(e, file=file)
+
+
+def restore_last_activity():
+    # after a reload, show the last logged activity again, so that the next click continues from it
+    # (sound back on after Eat, Sleep or Do yoga, and the after-eat notification)
+    global current_activity, last_activity, last_activity_ts, last_index
+    if not os.path.exists('modern_activity_tracker.txt'):
+        return
+    try:
+        with open('modern_activity_tracker.txt') as file:
+            lines = [line.strip() for line in file if line.strip()][-2:]
+        entries = []
+        for line in lines:
+            date, activity = line.split(', ', 1)
+            entries.append((datetime.strptime(date, '%d-%b-%Y %I:%M:%p'), activity))
+    except Exception as e:
+        with open('logs.txt', 'a') as file:
+            e=traceback.format_exc()
+            print(e, file=file)
+        return
+    if not entries:
+        return
+    timestamp, activity = entries[-1]
+    names = [a.lower() for a in activities]
+    last_index = names.index(activity) if activity in names else names.index('custom')
+    buttons[last_index].config(bg='green')
+    activity_label.config(text=f"You are now {activity_text(activity)} from {timestamp.strftime('%I:%M %p')}")
+    if len(entries) == 2:
+        last_activity_label.config(text=f'Last activity: {entries[0][1]} for {humanize_time(timestamp - entries[0][0])}')
+    current_activity = last_activity = activity
+    last_activity_ts = timestamp
 
 
 # fan and light switches: red when off, green when on
@@ -371,6 +403,7 @@ activity_label = Label(root, text='-', font=('Helvetica', 10))
 activity_label.pack()
 last_activity_label = Label(root, text='-', font=('Helvetica', 10))
 last_activity_label.pack()
+restore_last_activity()
 add_break()
 made_with_love_text ='Made with ❤️ by ம🥰'
 try:
