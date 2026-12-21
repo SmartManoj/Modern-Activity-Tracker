@@ -317,12 +317,12 @@ def restore_last_activity():
     last_activity_ts = timestamp
 
 
-# fan and light switches: red when off, green when on
+# fan and light switches: brown when off and green when on, as the activity buttons
 device_toggles = {'fan': toggle_fan, 'light': toggle_light}
 device_buttons = {}
 
 def show_device_state(device):
-    device_buttons[device].config(bg='green' if device_state[device] else 'red')
+    device_buttons[device].config(bg='green' if device_state[device] else 'brown')
 
 def toggle_device(device):
     try:
