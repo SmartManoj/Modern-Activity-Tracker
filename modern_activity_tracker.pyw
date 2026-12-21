@@ -177,22 +177,17 @@ def set_activity(index):
         if current_activity == 'custom':
             current_activity = enter_custom_activity()
         timestamp = datetime.now()
-        work_activities = ['work', 'meeting']
-        # eating turns the fan off; otherwise toggle only when entering or leaving the work group, not when switching within it (e.g. work -> meeting)
-        if current_activity == 'eat' or (current_activity in work_activities) != (last_activity in work_activities):
-            try:
-                if current_activity == 'eat':
-                    set_fan(False)
-                else:
-                    toggle_fan()
-            except Exception as e:
-                with open('logs.txt', 'a') as file:
-                    e=traceback.format_exc()
-                    print(e, file=file)
-            show_device_state('fan')
-        # from 6 PM to 6 AM, an activity outside the work group turns the tubelight off
-        if (timestamp.hour >= 18 or timestamp.hour < 6) and current_activity not in work_activities:
-            turn_light_off()
+        # Work and Meeting turn the fan on, and every other activity turns it off; from 6 PM to 6 AM, the tubelight does the same
+        working = current_activity in ['work', 'meeting']
+        try:
+            set_fan(working)
+        except Exception as e:
+            with open('logs.txt', 'a') as file:
+                e=traceback.format_exc()
+                print(e, file=file)
+        show_device_state('fan')
+        if timestamp.hour >= 18 or timestamp.hour < 6:
+            switch_light(working)
 
         dnd_activities = ['eat','sleep', 'do yoga', ]
         if current_activity in dnd_activities:
@@ -308,14 +303,14 @@ def choose_fan_speed(speed):
             print(e, file=file)
     show_device_state('fan')
 
-def turn_light_off():
+def switch_light(on):
     # in a thread, so that a light without power (5 s timeout) does not freeze the window; Tk calls stay in the main thread
     def run():
         try:
-            set_light(False)
+            set_light(on)
         except Exception as e:
             with open('logs.txt', 'a') as file:
-                file.write(f'{datetime.now()}: Light off failed: {e}\n')
+                file.write(f"{datetime.now()}: Light {'on' if on else 'off'} failed: {e}\n")
     worker = threading.Thread(target=run, daemon=True)
     worker.start()
     def show_when_done():
