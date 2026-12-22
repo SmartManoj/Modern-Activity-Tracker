@@ -100,9 +100,11 @@ activities = [
 # activities in my room: the fan is on, and the tubelight too when it is dark
 IN_ROOM = ['work', 'meeting']
 
+# the tubelight's hours: 6 PM to 7 AM
+DARK_FROM, DARK_UNTIL = 18, 7
+
 def is_dark(now):
-    # the tubelight's hours: 6 PM to 7 AM
-    return now.hour >= 18 or now.hour < 7
+    return now.hour >= DARK_FROM or now.hour < DARK_UNTIL
 
 last_index = None
 testing = 0
@@ -370,14 +372,20 @@ def switch_light(on):
     root.after(200, show_when_done)
 
 def light_by_clock(was_dark=None):
-    # checked every minute: at 6 PM the tubelight turns on during Work or Meeting, and at 7 AM it turns off
-    dark = is_dark(datetime.now())
+    # at 6 PM the tubelight turns on during Work or Meeting, and at 7 AM it turns off.
+    # It waits until the next of these times, but at most 10 minutes at a time, so that a PC sleep or a clock change cannot delay it for long.
+    now = datetime.now()
+    dark = is_dark(now)
     if was_dark is not None and dark != was_dark:
         if not dark:
             switch_light(False)
         elif last_activity in IN_ROOM:
             switch_light(True)
-    root.after(60000, light_by_clock, dark)
+    switch_at = now.replace(hour=DARK_UNTIL if dark else DARK_FROM, minute=0, second=0, microsecond=0)
+    if switch_at <= now:
+        switch_at += timedelta(days=1)
+    wait = min(switch_at - now, timedelta(minutes=10))
+    root.after(int(wait.total_seconds() * 1000) + 1, light_by_clock, dark)   # + 1 ms: wake just after the switch time, not just before
 
 def activity_chooser():
     global fan_speed_box
