@@ -17,3 +17,4 @@ test.py
 kurigram_session.session
 kurigram_session.session-journal
 device_state.json
+phone.json

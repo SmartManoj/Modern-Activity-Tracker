@@ -1,9 +1,11 @@
 """Do Not Disturb on my phone, over wireless adb (Developer options > Wireless debugging)."""
 
+import json
 import os
 import socket
 import struct
 import subprocess
+import tempfile
 import threading
 import time
 from dotenv import load_dotenv
@@ -15,13 +17,16 @@ SRV = 33
 
 
 def _adb(*args, timeout=15):
-    # no console window, as the tracker runs under pythonw
-    try:
-        result = subprocess.run(['adb', *args], capture_output=True, text=True, timeout=timeout,
-                                creationflags=subprocess.CREATE_NO_WINDOW)
-    except FileNotFoundError:
-        raise RuntimeError('Phone: adb is not installed, or it is not in PATH') from None
-    return result.returncode, (result.stdout + result.stderr).strip()
+    # The output goes to a file, not a pipe: when a command starts the adb server, the server keeps the pipe open,
+    # and Python waits for its end forever (even after the timeout). No console window, as the tracker runs under pythonw.
+    with tempfile.TemporaryFile() as output:
+        try:
+            result = subprocess.run(['adb', *args], stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                                    timeout=timeout, creationflags=subprocess.CREATE_NO_WINDOW)
+        except FileNotFoundError:
+            raise RuntimeError('Phone: adb is not installed, or it is not in PATH') from None
+        output.seek(0)
+        return result.returncode, output.read().decode(errors='replace').replace('\r\n', '\n').strip()
 
 
 def _devices():
@@ -96,26 +101,59 @@ def find_wireless_debugging(phone_ip, wait=3):
         sock.close()
 
 
+# the Wireless debugging port and mDNS name that worked last; the port stays the same until Wireless debugging turns off
+STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'phone.json')
+
+
+def _connect(phone_ip, port):
+    # adb connect: returns (serial or None, adb's message). First a quick TCP check, as adb waits long for an address that does not answer.
+    address = f'{phone_ip}:{port}'
+    try:
+        socket.create_connection((phone_ip, port), timeout=2).close()
+    except OSError as e:
+        return None, str(e)
+    _, out = _adb('connect', address)
+    deadline = time.monotonic() + 3
+    while (state := _devices().get(address)) not in ('device', None) and time.monotonic() < deadline:
+        time.sleep(0.3)   # a new connection can need a moment before it is ready
+    return (address if state == 'device' else None), out
+
+
 def _phone():
-    # adb's serial for my phone (PHONE_IP in .env); connects to it when adb has no working connection
+    # adb's serial for my phone (PHONE_IP in .env). Without a working adb connection, it connects to the last port first,
+    # and asks by mDNS only when that fails: a phone with its screen off can miss mDNS queries.
     phone_ip = os.getenv('PHONE_IP')
     if not phone_ip:
         raise RuntimeError('PHONE_IP is not set in .env')
-    found = find_wireless_debugging(phone_ip)
-    if not found:
-        raise RuntimeError(f'Phone {phone_ip}: Wireless debugging is off')
-    service, port = found
-    address = f'{phone_ip}:{port}'
+    try:
+        with open(STATE_FILE) as file:
+            saved = json.load(file)
+    except (OSError, ValueError):
+        saved = {}
+    last = dict(saved)
     devices = _devices()
-    # adb names a connection that it found by mDNS after the service, and a connection by "adb connect" after the address
-    serial = next((name for name in (service, address) if devices.get(name) == 'device'), None)
+    # adb names a connection by "adb connect" after the address, and a connection that it found by mDNS after the service
+    serial = next((name for name, state in devices.items()
+                   if state == 'device' and (name.startswith(phone_ip + ':') or name == last.get('service'))), None)
+    if not serial and last.get('port'):
+        serial, _ = _connect(phone_ip, last['port'])
     if not serial:
-        _, out = _adb('connect', address)
-        if _devices().get(address) != 'device':
-            raise RuntimeError(f'Phone: adb connect {address}: {out}')
-        serial = address
+        found = find_wireless_debugging(phone_ip, wait=5)
+        if not found:
+            raise RuntimeError(f'Phone {phone_ip}: no answer from Wireless debugging. Is it on?')
+        last = {'service': found[0], 'port': found[1]}
+        serial, out = (last['service'], '') if devices.get(last['service']) == 'device' else _connect(phone_ip, last['port'])
+        if not serial:
+            raise RuntimeError(f'Phone: adb connect {phone_ip}:{last["port"]} failed: {out}')
+    if serial.startswith(phone_ip + ':'):
+        last['port'] = int(serial.rsplit(':', 1)[1])
+    if last != saved:
+        with open(STATE_FILE, 'w') as file:
+            json.dump(last, file)
     # An old connection to the phone that no longer works makes "adb" without -s (and scrcpy) fail with "more than one device"
-    same_phone = (phone_ip + ':', service.split('.')[0].rsplit('-', 1)[0] + '-')   # its address, or "adb-<serial number>-"
+    same_phone = (phone_ip + ':',)   # its address, or "adb-<serial number>-"
+    if last.get('service'):
+        same_phone += (last['service'].split('.')[0].rsplit('-', 1)[0] + '-',)
     for name, state in devices.items():
         if name != serial and state != 'device' and name.startswith(same_phone):
             _adb('disconnect', name)
