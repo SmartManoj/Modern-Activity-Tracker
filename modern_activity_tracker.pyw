@@ -101,11 +101,15 @@ activities = [
 # activities in my room: the fan is on, and the tubelight too when it is dark
 IN_ROOM = ['work', 'meeting']
 
-# the tubelight's hours: 6 PM to 7 AM
-DARK_FROM, DARK_UNTIL = 18, 7
+# the tubelight's hours: 5:30 PM to 7 AM (in hours; 17.5 is 5:30 PM)
+DARK_FROM, DARK_UNTIL = 17.5, 7
+
+def at_hour(now, hours):
+    # the clock time on the day of "now" for a time in hours, for example 17.5 -> 17:30
+    return now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(hours=hours)
 
 def is_dark(now):
-    return now.hour >= DARK_FROM or now.hour < DARK_UNTIL
+    return now >= at_hour(now, DARK_FROM) or now < at_hour(now, DARK_UNTIL)
 
 last_index = None
 testing = 0
@@ -395,7 +399,7 @@ def switch_phone_dnd(on):
     root.after(500, alert_when_done)
 
 def light_by_clock(was_dark=None):
-    # at 6 PM the tubelight turns on during Work or Meeting, and at 7 AM it turns off.
+    # at 5:30 PM the tubelight turns on during Work or Meeting, and at 7 AM it turns off.
     # It waits until the next of these times, but at most 10 minutes at a time, so that a PC sleep or a clock change cannot delay it for long.
     now = datetime.now()
     dark = is_dark(now)
@@ -404,7 +408,7 @@ def light_by_clock(was_dark=None):
             switch_light(False)
         elif last_activity in IN_ROOM:
             switch_light(True)
-    switch_at = now.replace(hour=DARK_UNTIL if dark else DARK_FROM, minute=0, second=0, microsecond=0)
+    switch_at = at_hour(now, DARK_UNTIL if dark else DARK_FROM)
     if switch_at <= now:
         switch_at += timedelta(days=1)
     wait = min(switch_at - now, timedelta(minutes=10))
