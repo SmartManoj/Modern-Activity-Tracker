@@ -11,6 +11,7 @@ import json
 from hc import toggle_fan, toggle_light, set_fan, set_light, set_fan_speed, state as device_state
 from notify import notify_after_eat
 from sys_utils import set_mute, monitor_off
+from phone import set_dnd as set_phone_dnd
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -224,12 +225,14 @@ def set_activity(index):
             set_mute(True)
             with open('logs.txt', 'a') as log:
                 log.write(f'{datetime.now()}: set_mute(True) completed for {current_activity}\n')
+            switch_phone_dnd(True)
         elif last_activity in dnd_activities:
             with open('logs.txt', 'a') as log:
                 log.write(f'{datetime.now()}: About to call set_mute(False) for {last_activity}\n')
             set_mute(False)
             with open('logs.txt', 'a') as log:
                 log.write(f'{datetime.now()}: set_mute(False) completed for {last_activity}\n')
+            switch_phone_dnd(False)
         ts = timestamp.strftime('%I:%M %p')
         date = datetime.now().strftime('%d-%b-%Y %I:%M:%p')
         if last_index is not None:
@@ -370,6 +373,26 @@ def switch_light(on):
         else:
             show_device_state('light')
     root.after(200, show_when_done)
+
+def switch_phone_dnd(on):
+    # Do Not Disturb on my phone, together with the mute on this PC.
+    # In a thread, as adb can need some seconds to find the phone; an error (for example, Wireless debugging is off) shows when it ends.
+    errors = []
+    def run():
+        try:
+            set_phone_dnd(on)
+        except Exception as e:
+            errors.append(e)
+            with open('logs.txt', 'a') as file:
+                file.write(f"{datetime.now()}: Phone DND {'on' if on else 'off'} failed: {e}\n")
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    def alert_when_done():
+        if worker.is_alive():
+            root.after(500, alert_when_done)
+        elif errors:
+            alert(f'MAT: {errors[0]}')
+    root.after(500, alert_when_done)
 
 def light_by_clock(was_dark=None):
     # at 6 PM the tubelight turns on during Work or Meeting, and at 7 AM it turns off.
