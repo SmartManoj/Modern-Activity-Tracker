@@ -101,6 +101,17 @@ def find_wireless_debugging(phone_ip, wait=3):
         sock.close()
 
 
+def _adb_mdns(phone_ip):
+    # What adb's own mDNS watch has heard from the phone: (service name, port), or None. It answers at once,
+    # and it can hear the phone when the query above gets no answer (on 2026-12-23 it had the new port, the query had nothing).
+    _, out = _adb('mdns', 'services')
+    for line in out.splitlines():
+        fields = line.split()
+        if len(fields) == 3 and fields[1] == ADB_SERVICE.removesuffix('.local') and fields[2].startswith(phone_ip + ':'):
+            return f'{fields[0]}.{fields[1]}', int(fields[2].rsplit(':', 1)[1])
+    return None
+
+
 # the Wireless debugging port and mDNS name that worked last; the port stays the same until Wireless debugging turns off
 STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'phone.json')
 
@@ -120,8 +131,9 @@ def _connect(phone_ip, port):
 
 
 def _phone():
-    # adb's serial for my phone (PHONE_IP in .env). Without a working adb connection, it connects to the last port first,
-    # and asks by mDNS only when that fails: a phone with its screen off can miss mDNS queries.
+    # adb's serial for my phone (PHONE_IP in .env). Without a working adb connection, it connects to the last port first.
+    # When that fails, it takes the port from adb's own mDNS watch, and then from its own mDNS query:
+    # a phone with its screen off can miss mDNS queries.
     phone_ip = os.getenv('PHONE_IP')
     if not phone_ip:
         raise RuntimeError('PHONE_IP is not set in .env')
@@ -138,13 +150,19 @@ def _phone():
     if not serial and last.get('port'):
         serial, _ = _connect(phone_ip, last['port'])
     if not serial:
-        found = find_wireless_debugging(phone_ip, wait=5)
-        if not found:
-            raise RuntimeError(f'Phone {phone_ip}: no answer from Wireless debugging. Is it on?')
-        last = {'service': found[0], 'port': found[1]}
-        serial, out = (last['service'], '') if devices.get(last['service']) == 'device' else _connect(phone_ip, last['port'])
-        if not serial:
+        out = ''
+        for find in (_adb_mdns, lambda ip: find_wireless_debugging(ip, wait=5)):
+            found = find(phone_ip)
+            if not found:
+                continue
+            last = {'service': found[0], 'port': found[1]}
+            serial, out = (last['service'], '') if devices.get(last['service']) == 'device' else _connect(phone_ip, last['port'])
+            if serial:
+                break
+        if not serial and out:
             raise RuntimeError(f'Phone: adb connect {phone_ip}:{last["port"]} failed: {out}')
+        if not serial:
+            raise RuntimeError(f'Phone {phone_ip}: no answer from Wireless debugging. Is it on?')
     if serial.startswith(phone_ip + ':'):
         last['port'] = int(serial.rsplit(':', 1)[1])
     if last != saved:
