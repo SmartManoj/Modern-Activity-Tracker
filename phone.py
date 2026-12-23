@@ -155,9 +155,10 @@ def _phone():
     for name in [name for name, state in devices.items() if state == 'offline' and name.startswith(same_phone)]:
         _adb('disconnect', name)
         del devices[name]
-    # adb names a connection by "adb connect" after the address, and a connection that it found by mDNS after the service
-    serial = next((name for name, state in devices.items()
-                   if state == 'device' and (name.startswith(phone_ip + ':') or name == last.get('service'))), None)
+    # adb names a connection by "adb connect" after the address, and a connection that it found by mDNS after the service.
+    # The mDNS one is the one to keep: adb's mDNS watch connects it again by itself, also next to a connection by address.
+    working = [name for name, state in devices.items() if state == 'device' and name.startswith(same_phone)]
+    serial = next((name for name in working if not name.startswith(phone_ip + ':')), None) or next(iter(working), None)
     if not serial and last.get('port'):
         serial, _ = _connect(phone_ip, last['port'])
     if not serial:
@@ -179,10 +180,11 @@ def _phone():
     if last != saved:
         with open(STATE_FILE, 'w') as file:
             json.dump(last, file)
-    # An old connection to the phone that no longer works makes "adb" without -s (and scrcpy) fail with "more than one device"
+    # A second connection to the phone makes "adb" without -s (and scrcpy) fail with "more than one device":
+    # an old one that no longer works, or one by address next to the mDNS one (on 2026-12-23 both worked)
     same_phone = _names(phone_ip, last.get('service'))   # the service can be new
-    for name, state in devices.items():
-        if name != serial and state != 'device' and name.startswith(same_phone):
+    for name in devices:
+        if name != serial and name.startswith(same_phone):
             _adb('disconnect', name)
     return serial
 
