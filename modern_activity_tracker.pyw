@@ -216,7 +216,7 @@ def set_activity(index):
         if is_dark(timestamp):
             switch_light(in_room)
 
-        dnd_activities = ['eat','sleep', 'do yoga', ]
+        dnd_activities = ['eat','sleep', 'do yoga', 'bathe', ]
         if current_activity in dnd_activities:
             if current_activity == 'sleep' and 1:
                 with open('logs.txt', 'a') as log:
@@ -297,7 +297,7 @@ def set_activity(index):
 
 def restore_last_activity():
     # after a reload, show the last logged activity again, so that the next click continues from it
-    # (sound back on after Eat, Sleep or Do yoga, and the after-eat notification)
+    # (sound back on after Eat, Sleep, Do yoga or Bathe, and the after-eat notification)
     global current_activity, last_activity, last_activity_ts, last_index
     if not os.path.exists('modern_activity_tracker.txt'):
         return
