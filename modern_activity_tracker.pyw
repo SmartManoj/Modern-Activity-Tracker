@@ -100,6 +100,7 @@ activities = [
 ]
 # activities in my room: the fan is on, and the tubelight too when it is dark
 IN_ROOM = ['work', 'meeting']
+in_room = False   # I am in my room now: Work, Meeting, or Eat with Ctrl+click (eating in my room)
 
 # the tubelight's hours: 5:30 PM to 7 AM (in hours; 17.5 is 5:30 PM)
 DARK_FROM, DARK_UNTIL = 17.5, 7
@@ -187,11 +188,12 @@ def publish_activity():
             e=traceback.format_exc()
             print(e, file=file)
 
-def set_activity(index):
+def set_activity(index, in_my_room=False):
+    # in_my_room: Eat with Ctrl+click (eating in my room), so the fan and the tubelight do as for Work
     try:
         global last_activity_ts
         global last_activity
-        global current_activity, last_index
+        global current_activity, last_index, in_room
         current_activity = activities[index].lower()
         with open('current_activity.txt', 'w') as file:
             file.write(current_activity)
@@ -205,7 +207,7 @@ def set_activity(index):
             current_activity = enter_custom_activity()
         timestamp = datetime.now()
         # Work and Meeting turn the fan on, and every other activity turns it off; when it is dark, the tubelight does the same
-        in_room = current_activity in IN_ROOM
+        in_room = current_activity in IN_ROOM or in_my_room
         try:
             set_fan(in_room)
         except Exception as e:
@@ -279,7 +281,7 @@ def set_activity(index):
         last_index = index
         # set label text
         
-        activity_label.config(text=f'You are now {activity_text(current_activity)} from {ts}')
+        activity_label.config(text=f"You are now {activity_text(current_activity)}{' in your room' if in_my_room else ''} from {ts}")
         # set last activity timestamp
         
         if last_activity_ts is not None:
@@ -298,7 +300,7 @@ def set_activity(index):
 def restore_last_activity():
     # after a reload, show the last logged activity again, so that the next click continues from it
     # (sound back on after Eat, Sleep, Do yoga or Bathe, and the after-eat notification)
-    global current_activity, last_activity, last_activity_ts, last_index
+    global current_activity, last_activity, last_activity_ts, last_index, in_room
     if not os.path.exists('modern_activity_tracker.txt'):
         return
     try:
@@ -323,6 +325,7 @@ def restore_last_activity():
     if len(entries) == 2:
         last_activity_label.config(text=f'Last activity: {entries[0][1]} for {humanize_time(timestamp - entries[0][0])}')
     current_activity = last_activity = activity
+    in_room = activity in IN_ROOM   # the log does not tell eating in my room from Eat
     last_activity_ts = timestamp
 
 
@@ -399,14 +402,14 @@ def switch_phone_dnd(on):
     root.after(500, alert_when_done)
 
 def light_by_clock(was_dark=None):
-    # at 5:30 PM the tubelight turns on during Work or Meeting, and at 7 AM it turns off.
+    # at 5:30 PM the tubelight turns on when I am in my room (Work, Meeting, or eating in my room), and at 7 AM it turns off.
     # It waits until the next of these times, but at most 10 minutes at a time, so that a PC sleep or a clock change cannot delay it for long.
     now = datetime.now()
     dark = is_dark(now)
     if was_dark is not None and dark != was_dark:
         if not dark:
             switch_light(False)
-        elif last_activity in IN_ROOM:
+        elif in_room:
             switch_light(True)
     switch_at = at_hour(now, DARK_UNTIL if dark else DARK_FROM)
     if switch_at <= now:
@@ -420,6 +423,12 @@ def activity_chooser():
         # add button
         button = Button(frame, text=i.upper(), command=lambda k=k: set_activity(k), width=20, bg='brown', fg='white')
         buttons.append(button)
+    # Ctrl+click on Eat: eating in my room ('break': not also the plain click)
+    eat = activities.index('Eat')
+    def eat_in_my_room(event):
+        set_activity(eat, in_my_room=True)
+        return 'break'
+    buttons[eat].bind('<Control-Button-1>', eat_in_my_room)
     
     first_n = 5
     # first four buttons in two rows
