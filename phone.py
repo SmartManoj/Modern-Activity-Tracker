@@ -130,6 +130,11 @@ def _connect(phone_ip, port):
     return (address if state == 'device' else None), out
 
 
+def _names(phone_ip, service):
+    # how adb's names for my phone start: its address (from "adb connect"), or "adb-<serial number>-" (found by mDNS)
+    return (phone_ip + ':',) + ((service.split('.')[0].rsplit('-', 1)[0] + '-',) if service else ())
+
+
 def _phone():
     # adb's serial for my phone (PHONE_IP in .env). Without a working adb connection, it connects to the last port first.
     # When that fails, it takes the port from adb's own mDNS watch, and then from its own mDNS query:
@@ -144,6 +149,12 @@ def _phone():
         saved = {}
     last = dict(saved)
     devices = _devices()
+    # When the phone leaves the Wi-Fi, its connection stays in adb's list as "offline", and adb refuses a new one with the same name.
+    # Then adb's mDNS watch cannot connect again when Wireless debugging comes back (on 2026-12-23 it was blocked for 4 minutes).
+    same_phone = _names(phone_ip, last.get('service'))
+    for name in [name for name, state in devices.items() if state == 'offline' and name.startswith(same_phone)]:
+        _adb('disconnect', name)
+        del devices[name]
     # adb names a connection by "adb connect" after the address, and a connection that it found by mDNS after the service
     serial = next((name for name, state in devices.items()
                    if state == 'device' and (name.startswith(phone_ip + ':') or name == last.get('service'))), None)
@@ -169,9 +180,7 @@ def _phone():
         with open(STATE_FILE, 'w') as file:
             json.dump(last, file)
     # An old connection to the phone that no longer works makes "adb" without -s (and scrcpy) fail with "more than one device"
-    same_phone = (phone_ip + ':',)   # its address, or "adb-<serial number>-"
-    if last.get('service'):
-        same_phone += (last['service'].split('.')[0].rsplit('-', 1)[0] + '-',)
+    same_phone = _names(phone_ip, last.get('service'))   # the service can be new
     for name, state in devices.items():
         if name != serial and state != 'device' and name.startswith(same_phone):
             _adb('disconnect', name)
