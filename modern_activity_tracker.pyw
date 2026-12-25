@@ -208,13 +208,7 @@ def set_activity(index, in_my_room=False):
         timestamp = datetime.now()
         # Work and Meeting turn the fan on, and every other activity turns it off; when it is dark, the tubelight does the same
         in_room = current_activity in IN_ROOM or in_my_room
-        try:
-            set_fan(in_room)
-        except Exception as e:
-            with open('logs.txt', 'a') as file:
-                e=traceback.format_exc()
-                print(e, file=file)
-        show_device_state('fan')
+        switch_fan(in_room)
         if is_dark(timestamp):
             switch_light(in_room)
 
@@ -329,57 +323,79 @@ def restore_last_activity():
     last_activity_ts = timestamp
 
 
-# fan and light switches: brown when off and green when on, as the activity buttons
+# fan and light switches: green when on and brown when off, as the activity buttons, and gray when the device did not answer
 device_toggles = {'fan': toggle_fan, 'light': toggle_light}
 device_buttons = {}
 fan_speed_box = None   # the fan's speed dropdown: 0 is off
+no_answer = set()   # the devices that did not answer their last command: switch off, or a network problem
+RETRY_MS = 30 * 1000   # a failed command from an activity or the clock goes once more after this time
+device_commands = {'fan': 0, 'light': 0}   # commands so far: a command (or its second try) does not go when a newer one came
+device_locks = {'fan': threading.Lock(), 'light': threading.Lock()}
 
 def show_device_state(device):
-    device_buttons[device].config(bg='green' if device_state[device] else 'brown')
+    device_buttons[device].config(bg='dim gray' if device in no_answer else 'green' if device_state[device] else 'brown')
     if device == 'fan' and fan_speed_box is not None:
         # the dropdown shows the speed while the fan is on, and 0 while it is off
         fan_speed_box.set(device_state['speed'] if device_state['fan'] else 0)
 
-def toggle_device(device):
-    try:
-        device_toggles[device]()
-    except Exception as e:
-        alert(f'MAT: {str(e)}')
-        with open('logs.txt', 'a') as file:
-            e=traceback.format_exc()
-            print(e, file=file)
-    show_device_state(device)
-
-def choose_fan_speed(speed):
-    # 0 turns the fan off; a speed from 1 to 6 also turns it on
-    try:
-        if speed:
-            set_fan_speed(speed)
-        else:
-            set_fan(False)
-    except Exception as e:
-        alert(f'MAT: {str(e)}')
-        with open('logs.txt', 'a') as file:
-            e=traceback.format_exc()
-            print(e, file=file)
-    show_device_state('fan')
-
-def switch_light(on):
-    # in a thread, so that a light without power (5 s timeout) does not freeze the window; Tk calls stay in the main thread
+def send_to_device(device, what, command, retry=False, alert_error=False, second_try=False):
+    # In a thread, so that a device without power does not freeze the window (the tubelight waits about 5 s, the fan's ping 2 s).
+    # Tk calls stay in the main thread. A device gets one command at a time, and a command that a newer one overtook does not go.
+    # A failed command turns the button gray. retry: the command goes once more after RETRY_MS, unless a newer command came.
+    device_commands[device] += 1
+    number = device_commands[device]
+    result = {}
     def run():
-        try:
-            set_light(on)
-        except Exception as e:
-            with open('logs.txt', 'a') as file:
-                file.write(f"{datetime.now()}: Light {'on' if on else 'off'} failed: {e}\n")
+        with device_locks[device]:
+            if number != device_commands[device]:
+                result['overtaken'] = True
+                return
+            try:
+                command()
+                if second_try:
+                    with open('logs.txt', 'a') as file:
+                        file.write(f'{datetime.now()}: {what} worked on the second try\n')
+            except Exception as e:
+                result['error'] = e
+                with open('logs.txt', 'a') as file:
+                    file.write(f"{datetime.now()}: {what} failed{' on the second try' if second_try else ''}: {e}"
+                               f"{' (one more try in %d s)' % (RETRY_MS // 1000) if retry else ''}\n")
     worker = threading.Thread(target=run, daemon=True)
     worker.start()
-    def show_when_done():
+    def when_done():
         if worker.is_alive():
-            root.after(200, show_when_done)
+            root.after(200, when_done)
+            return
+        if result.get('overtaken'):
+            return
+        error = result.get('error')
+        if error:
+            no_answer.add(device)
         else:
-            show_device_state('light')
-    root.after(200, show_when_done)
+            no_answer.discard(device)
+        show_device_state(device)
+        if error and alert_error:
+            alert(f'MAT: {error}')
+        if error and retry:
+            def second():
+                if number == device_commands[device]:
+                    send_to_device(device, what, command, second_try=True)
+            root.after(RETRY_MS, second)
+    root.after(200, when_done)
+
+def switch_fan(on):
+    send_to_device('fan', f"Fan {'on' if on else 'off'}", lambda: set_fan(on), retry=True)
+
+def switch_light(on):
+    send_to_device('light', f"Light {'on' if on else 'off'}", lambda: set_light(on), retry=True)
+
+def toggle_device(device):
+    # the FAN and LIGHT buttons: an error shows at once, and there is no second try
+    send_to_device(device, f'{device.upper()} button', device_toggles[device], alert_error=True)
+
+def choose_fan_speed(speed):
+    # 0 turns the fan off; a speed from 1 to 6 also turns it on. An error shows at once, and there is no second try.
+    send_to_device('fan', f'Fan speed {speed}', (lambda: set_fan_speed(speed)) if speed else (lambda: set_fan(False)), alert_error=True)
 
 def switch_phone_dnd(on):
     # Do Not Disturb on my phone, together with the mute on this PC.

@@ -1,10 +1,11 @@
 from datetime import datetime
 import os,subprocess
+import threading
 from time import sleep
 from dotenv import load_dotenv
 import json
 import tinytuya
-from atomberg_local import control_fan, control_fan_speed
+from atomberg_local import TARGET_IP as FAN_IP, control_fan as _send_fan_power, control_fan_speed as _send_fan_speed
 load_dotenv()
 
 # last on/off and fan speed sent to the ceiling fan and the tubelight, kept in a file so that a reload keeps it
@@ -16,9 +17,32 @@ try:
 except (OSError, ValueError):
     pass
 
+_save_lock = threading.Lock()   # the fan and the tubelight get their commands in threads
+
 def _save():
-    with open(STATE_FILE, 'w') as file:
+    with _save_lock, open(STATE_FILE, 'w') as file:
         json.dump(state, file)
+
+def _answers_ping(ip):
+    # Two pings, 1 s each. Only a real reply has "TTL=": Windows also counts "Destination host unreachable" as a reply.
+    for _ in range(2):
+        result = subprocess.run(['ping', '-n', '1', '-w', '1000', ip], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
+        if b'TTL=' in result.stdout:
+            return True
+    return False
+
+def _fan(send, value):
+    # The fan gives no reply to its UDP commands, so a ping checks that it has power: it answers only when its switch is on
+    send(value)
+    if not _answers_ping(FAN_IP):
+        raise RuntimeError(f'Fan: no answer from {FAN_IP}. Is its switch on?')
+
+def control_fan(on):
+    _fan(_send_fan_power, on)
+
+def control_fan_speed(speed):
+    _fan(_send_fan_speed, speed)
 
 def _set(device, control, on):
     control(on)
