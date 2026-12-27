@@ -8,7 +8,7 @@ from tkinter import *
 from tkinter import ttk
 import os
 import json
-from hc import toggle_fan, toggle_light, set_fan, set_light, set_fan_speed, state as device_state
+from hc import toggle_fan, toggle_light, set_fan, set_light, set_fan_speed, set_fan_speed_and_off, state as device_state
 from notify import notify_after_eat
 from sys_utils import set_mute, monitor_off
 from phone import set_dnd as set_phone_dnd
@@ -112,6 +112,13 @@ def at_hour(now, hours):
 def is_dark(now):
     return now >= at_hour(now, DARK_FROM) or now < at_hour(now, DARK_UNTIL)
 
+# Sleep from 8 PM to 7 AM (the night sleep) sets the fan to speed 2 and then off. The fan keeps its last speed,
+# so Work starts it at speed 2 in the cool morning.
+NIGHT_FROM, NIGHT_FAN_SPEED = 20, 2
+
+def is_night(now):
+    return now >= at_hour(now, NIGHT_FROM) or now < at_hour(now, DARK_UNTIL)
+
 last_index = None
 testing = 0
 last_activity_ts = None
@@ -206,9 +213,12 @@ def set_activity(index, in_my_room=False):
         if current_activity == 'custom':
             current_activity = enter_custom_activity()
         timestamp = datetime.now()
-        # Work and Meeting turn the fan on, and every other activity turns it off; when it is dark, the tubelight does the same
+        # Work and Meeting turn the fan on, and every other activity turns it off (Sleep at night: at speed 2); when it is dark, the tubelight does the same
         in_room = current_activity in IN_ROOM or in_my_room
-        switch_fan(in_room)
+        if current_activity == 'sleep' and is_night(timestamp):
+            switch_fan_off_at_speed(NIGHT_FAN_SPEED)
+        else:
+            switch_fan(in_room)
         if is_dark(timestamp):
             switch_light(in_room)
 
@@ -385,6 +395,10 @@ def send_to_device(device, what, command, retry=False, alert_error=False, second
 
 def switch_fan(on):
     send_to_device('fan', f"Fan {'on' if on else 'off'}", lambda: set_fan(on), retry=True)
+
+def switch_fan_off_at_speed(speed):
+    # Sleep at night: off, and the fan keeps this speed for the next time it turns on
+    send_to_device('fan', f'Fan speed {speed} and off', lambda: set_fan_speed_and_off(speed), retry=True)
 
 def switch_light(on):
     send_to_device('light', f"Light {'on' if on else 'off'}", lambda: set_light(on), retry=True)

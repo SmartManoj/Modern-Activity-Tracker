@@ -68,6 +68,17 @@ def set_fan_speed(speed):
     state['speed'] = speed
     _save()
 
+def set_fan_speed_and_off(speed):
+    # Off, but with this speed: the fan keeps its last speed and starts at it the next time it turns on.
+    # The speed command also turns the fan on, so the off goes 2 s after it. The ping check comes only after the off:
+    # a missed ping after the speed command must not stop the off, as the fan would then run all night.
+    _send_fan_speed(speed)
+    sleep(2)
+    control_fan(False)
+    state['fan'] = False
+    state['speed'] = speed
+    _save()
+
 def _tubelight():
     # Crompton tubelight ("My Room Ceiling Light", Smart Life app) over Tuya local control; TUBELIGHT_* are in .env.
     # It does not answer broadcast ARP, so this PC has a permanent ARP entry for it (netsh interface ipv4 show neighbors).
