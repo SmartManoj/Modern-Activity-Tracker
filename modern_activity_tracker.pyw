@@ -102,8 +102,8 @@ activities = [
 IN_ROOM = ['work', 'meeting']
 in_room = False   # I am in my room now: Work, Meeting, or Eat with Ctrl+click (eating in my room)
 
-# the tubelight's hours: 5:30 PM to 7 AM (in hours; 17.5 is 5:30 PM)
-DARK_FROM, DARK_UNTIL = 17.5, 7
+# the tubelight's hours: 6 PM to 7 AM (in hours; 17.5 would be 5:30 PM)
+DARK_FROM, DARK_UNTIL = 18, 7
 
 def at_hour(now, hours):
     # the clock time on the day of "now" for a time in hours, for example 17.5 -> 17:30
@@ -432,7 +432,7 @@ def switch_phone_dnd(on):
     root.after(500, alert_when_done)
 
 def light_by_clock(was_dark=None):
-    # at 5:30 PM the tubelight turns on when I am in my room (Work, Meeting, or eating in my room), and at 7 AM it turns off.
+    # at 6 PM (DARK_FROM) the tubelight turns on when I am in my room (Work, Meeting, or eating in my room), and at 7 AM it turns off.
     # It waits until the next of these times, but at most 10 minutes at a time, so that a PC sleep or a clock change cannot delay it for long.
     now = datetime.now()
     dark = is_dark(now)
