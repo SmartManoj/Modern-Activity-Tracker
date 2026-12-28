@@ -8,7 +8,8 @@ from tkinter import *
 from tkinter import ttk
 import os
 import json
-from hc import toggle_fan, toggle_light, set_fan, set_light, set_fan_speed, set_fan_speed_and_off, state as device_state
+from time import monotonic, sleep
+from hc import toggle_fan, toggle_light, set_fan, set_light, set_fan_speed, set_fan_speed_and_off, answers as device_answers, state as device_state
 from notify import notify_after_eat
 from sys_utils import set_mute, monitor_off
 from phone import set_dnd as set_phone_dnd
@@ -337,8 +338,9 @@ def restore_last_activity():
 device_toggles = {'fan': toggle_fan, 'light': toggle_light}
 device_buttons = {}
 fan_speed_box = None   # the fan's speed dropdown: 0 is off
-no_answer = set()   # the devices that did not answer their last command: switch off, or a network problem
-RETRY_MS = 30 * 1000   # a failed command from an activity or the clock goes once more after this time
+no_answer = set()   # the devices that did not answer their last command: switch off, or Wi-Fi dropped
+RETRY_MS = 30 * 1000   # after a failed command from an activity or the clock, a ping checks the device this often,
+ANSWER_WAIT = 10 * 60   # for up to this many seconds, and the command goes once more when the device answers
 device_commands = {'fan': 0, 'light': 0}   # commands so far: a command (or its second try) does not go when a newer one came
 device_locks = {'fan': threading.Lock(), 'light': threading.Lock()}
 
@@ -351,11 +353,28 @@ def show_device_state(device):
 def send_to_device(device, what, command, retry=False, alert_error=False, second_try=False):
     # In a thread, so that a device without power does not freeze the window (the tubelight waits about 5 s, the fan's ping 2 s).
     # Tk calls stay in the main thread. A device gets one command at a time, and a command that a newer one overtook does not go.
-    # A failed command turns the button gray. retry: the command goes once more after RETRY_MS, unless a newer command came.
+    # A failed command turns the button gray. retry: the command goes once more when the device answers a ping again, unless
+    # a newer command came first. A short wait was not enough: on 2026-12-28 the fan's Wi-Fi dropped for over 38 s, with its
+    # switch on. While the switch is off, only the pings go, and after ANSWER_WAIT the tracker stops.
     device_commands[device] += 1
     number = device_commands[device]
     result = {}
+    def log(text):
+        with open('logs.txt', 'a') as file:
+            file.write(f'{datetime.now()}: {text}\n')
     def run():
+        if second_try:
+            # outside the lock, so that a newer command does not wait for this
+            give_up = monotonic() + ANSWER_WAIT
+            while not device_answers(device):
+                if number != device_commands[device]:
+                    result['overtaken'] = True
+                    return
+                if monotonic() >= give_up:
+                    result['gave_up'] = True
+                    log(f'{what}: no second try, as the {device} did not answer for {humanize.naturaldelta(ANSWER_WAIT)}')
+                    return
+                sleep(RETRY_MS / 1000)
         with device_locks[device]:
             if number != device_commands[device]:
                 result['overtaken'] = True
@@ -363,20 +382,18 @@ def send_to_device(device, what, command, retry=False, alert_error=False, second
             try:
                 command()
                 if second_try:
-                    with open('logs.txt', 'a') as file:
-                        file.write(f'{datetime.now()}: {what} worked on the second try\n')
+                    log(f'{what} worked on the second try')
             except Exception as e:
                 result['error'] = e
-                with open('logs.txt', 'a') as file:
-                    file.write(f"{datetime.now()}: {what} failed{' on the second try' if second_try else ''}: {e}"
-                               f"{' (one more try in %d s)' % (RETRY_MS // 1000) if retry else ''}\n")
+                log(f"{what} failed{' on the second try' if second_try else ''}: {e}"
+                    + (f'. One more try when it answers again, for up to {humanize.naturaldelta(ANSWER_WAIT)}' if retry else ''))
     worker = threading.Thread(target=run, daemon=True)
     worker.start()
     def when_done():
         if worker.is_alive():
             root.after(200, when_done)
             return
-        if result.get('overtaken'):
+        if result.get('overtaken') or result.get('gave_up'):
             return
         error = result.get('error')
         if error:

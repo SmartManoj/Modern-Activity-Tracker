@@ -33,10 +33,15 @@ def _answers_ping(ip):
     return False
 
 def _fan(send, value):
-    # The fan gives no reply to its UDP commands, so a ping checks that it has power: it answers only when its switch is on
+    # The fan gives no reply to its UDP commands, so a ping checks that it got them: it answers when it has power and is on the Wi-Fi.
+    # With its switch on, its Wi-Fi can drop for some minutes: on 2026-12-28 it got no packet from 20:20:09 to at least 20:20:47.
     send(value)
     if not _answers_ping(FAN_IP):
-        raise RuntimeError(f'Fan: no answer from {FAN_IP}. Is its switch on?')
+        raise RuntimeError(f'Fan: no answer from {FAN_IP} (switch off, or Wi-Fi dropped)')
+
+def answers(device):
+    # True when the fan or the tubelight answers a ping
+    return _answers_ping(FAN_IP if device == 'fan' else os.getenv('TUBELIGHT_IP'))
 
 def control_fan(on):
     _fan(_send_fan_power, on)
