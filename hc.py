@@ -61,27 +61,36 @@ def _toggle(device, control):
 
 def toggle_fan():
     # ceiling fan; returns True when it is now on
-    return _toggle('fan', control_fan)
+    on = not state['fan']
+    set_fan(on)
+    return on
 
 def set_fan(on):
-    _set('fan', control_fan, on)
+    # A pending speed (the fan missed the night command) goes with the next "on", so that the fan starts at that speed
+    if on and state.get('pending_speed'):
+        set_fan_speed(state['pending_speed'])
+    else:
+        _set('fan', control_fan, on)
 
 def set_fan_speed(speed):
     # run the ceiling fan at this speed (1 to 6); the speed command also turns it on
     control_fan_speed(speed)
-    state['fan'] = True
-    state['speed'] = speed
+    state.update(fan=True, speed=speed)
+    state.pop('pending_speed', None)
     _save()
 
 def set_fan_speed_and_off(speed):
     # Off, but with this speed: the fan keeps its last speed and starts at it the next time it turns on.
     # The speed command also turns the fan on, so the off goes 2 s after it. The ping check comes only after the off:
     # a missed ping after the speed command must not stop the off, as the fan would then run all night.
+    # The speed stays pending (also after a reload) until the fan surely has it: until then, the next "on" sends it.
+    state['pending_speed'] = speed
+    _save()
     _send_fan_speed(speed)
     sleep(2)
     control_fan(False)
-    state['fan'] = False
-    state['speed'] = speed
+    state.update(fan=False, speed=speed)
+    state.pop('pending_speed', None)
     _save()
 
 def _tubelight():
